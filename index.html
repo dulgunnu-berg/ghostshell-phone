@@ -53,6 +53,8 @@ input:focus{outline:none;border-color:#ff5db1}
 #mini{position:absolute;right:calc(10px + env(safe-area-inset-right));top:calc(10px + env(safe-area-inset-top));z-index:3;width:42px;height:42px;border-radius:50%;border:1.5px solid #ffffff40;background:#0009;color:#fff;display:none;align-items:center;justify-content:center;opacity:.55}#mini svg{width:20px;height:20px}
 @media(orientation:landscape){#bar{flex-wrap:nowrap}#mons{order:0;flex:none}}
 #view.full #bar{display:none}#view.full #mini{display:flex}
+#fmons{display:none;position:absolute;z-index:3;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));gap:4px;padding:4px;border-radius:22px;background:#000a;border:1px solid #ffffff30;opacity:.75}#fmons button{min-width:40px;height:34px;padding:0 12px;border:0;border-radius:17px;background:none;color:#fff;font-size:13px}#fmons button.on{background:#fff;color:#000}#view.full #fmons:not(:empty){display:flex}
+@media(orientation:landscape){#fmons{left:calc(8px + env(safe-area-inset-left));top:50%;bottom:auto;transform:translateY(-50%);flex-direction:column}}
 </style>
 </head>
 <body>
@@ -87,6 +89,7 @@ input:focus{outline:none;border-color:#ff5db1}
     <button class="t" id="x" aria-label="Хаах"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   </div>
   <div id="stage"><canvas id="cv"></canvas><div id="hint"></div></div>
+  <div id="fmons"></div>
   <button id="mini" aria-label="Цэс гаргах"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v3a2 2 0 0 1-2 2H3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M16 21v-3a2 2 0 0 1 2-2h3"/></svg></button>
   <div id="keys" class="hidden">
     <button data-k="ESC">Esc</button><button data-k="TAB">Tab</button>
@@ -105,6 +108,27 @@ input:focus{outline:none;border-color:#ff5db1}
    fingers as a mouse. phone-rtc.html carries a copy (a test keeps them equal). */
 function gsScreen(cv, on) {
   // on.ack() after each packet is painted, on.mons({mons,cur}), on.first()
+  // cv holds the picture in its real pixels and gives the place; what is seen is
+  // drawn from it for exactly the pixels of this display, which keeps text crisp.
+  const look = document.createElement('canvas'), lx = look.getContext('2d', { alpha: false });
+  look.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;max-width:none;max-height:none;pointer-events:none;transform:none;display:none';
+  cv.after(look); cv.style.opacity = 0;
+  let due = 0;
+  const show = () => { if (!due) due = requestAnimationFrame(() => { due = 0; draw(); }); };
+  function draw() {
+    const on = cv.style.display === 'block'; look.style.display = on ? 'block' : 'none'; if (!on || !cv.width) return;
+    const d = devicePixelRatio || 1, s = look.parentElement.getBoundingClientRect(), r = cv.getBoundingClientRect();
+    const W = Math.round(s.width * d), H = Math.round(s.height * d); if (!W || !H) return;
+    if (look.width !== W || look.height !== H) { look.width = W; look.height = H; }
+    let x = (r.left - s.left) * d, y = (r.top - s.top) * d, w = r.width * d, h = r.height * d;
+    if (Math.abs(w / cv.width - 1) < .01) { x = Math.round(x); y = Math.round(y); w = cv.width; h = cv.height; } // pixel for pixel
+    lx.fillStyle = '#000'; lx.fillRect(0, 0, W, H);
+    lx.imageSmoothingEnabled = w !== cv.width; lx.imageSmoothingQuality = 'high';
+    // only the part in sight
+    const a = Math.max(0, -x / w), b = Math.max(0, -y / h), e = Math.min(1, (W - x) / w), f = Math.min(1, (H - y) / h);
+    if (e > a && f > b) lx.drawImage(cv, a * cv.width, b * cv.height, (e - a) * cv.width, (f - b) * cv.height, x + a * w, y + b * h, (e - a) * w, (f - b) * h);
+  }
+  new ResizeObserver(show).observe(cv.parentElement); new MutationObserver(show).observe(cv, { attributes: true, attributeFilter: ['style', 'width', 'height'] });
   let chain = Promise.resolve(), gen = 0, seen = false;
   const ctx = cv.getContext('2d', { alpha: false });
   const pic = b => {
@@ -116,7 +140,7 @@ function gsScreen(cv, on) {
   const first = () => { if (!seen) { seen = true; on.first(); } };
   async function paint(b, g) {
     if (b[0] === 0x4d) { on.mons(JSON.parse(new TextDecoder().decode(b.subarray(1)))); return; }
-    if (b[0] === 0xff) { const i = await pic(b); if (g !== gen) return; size(i.width, i.height); ctx.drawImage(i, 0, 0); first(); return; } // an older version
+    if (b[0] === 0xff) { const i = await pic(b); if (g !== gen) return; size(i.width, i.height); ctx.drawImage(i, 0, 0); first(); show(); return; } // an older version
     if (b[0] !== 0x54) return;
     const v = new DataView(b.buffer, b.byteOffset, b.byteLength), n = v.getUint16(5), parts = [];
     for (let k = 0, o = 7; k < n; k++) {
@@ -128,7 +152,7 @@ function gsScreen(cv, on) {
     if (g !== gen) return;
     size(v.getUint16(1), v.getUint16(3));
     parts.forEach((p, k) => { ctx.drawImage(got[k], p[0], p[1], p[2], p[3]); got[k].close && got[k].close(); });
-    first(); on.ack();
+    first(); show(); on.ack();
   }
   return {
     reset() { gen++; seen = false; chain = Promise.resolve(); },
@@ -137,11 +161,12 @@ function gsScreen(cv, on) {
 }
 
 /* One finger: tap = click, hold = right click, hold and move = drag, move =
-   scroll. Two fingers: zoom and move the picture. */
+   scroll. Two fingers: zoom and move the picture. While only looking:
+   sideways = the next monitor, twice = close up at that place and back. */
 function gsTouch(st, cv, io) {
-  // io.ctl() is control on?, io.send(msg)
+  // io.ctl() is control on?, io.send(msg), io.swipe(-1 | 1)
   const P = new Map(), HOLD = 380;
-  let Z = 1, zx = 0, zy = 0, start = null, moved = 0, held = false, drag = false, many = false, timer = 0, wy = 0, last = null, sentAt = 0;
+  let Z = 1, zx = 0, zy = 0, start = null, moved = 0, side = 0, held = false, drag = false, many = false, timer = 0, wy = 0, last = null, sentAt = 0;
   const zoom = (z, x, y) => {
     Z = z; zx = z === 1 ? 0 : x; zy = z === 1 ? 0 : y;
     cv.style.transform = Z === 1 ? '' : `translate(${zx}px,${zy}px) scale(${Z})`;
@@ -157,7 +182,7 @@ function gsTouch(st, cv, io) {
     e.preventDefault(); try { st.setPointerCapture(e.pointerId); } catch { }
     P.set(e.pointerId, [e.clientX, e.clientY]); clearTimeout(timer);
     if (P.size > 1) { drop(e.clientX, e.clientY); many = true; return; }
-    start = [e.clientX, e.clientY, e.timeStamp]; moved = wy = 0; held = drag = many = false;
+    start = [e.clientX, e.clientY, e.timeStamp]; moved = wy = side = 0; held = drag = many = false;
     timer = setTimeout(() => { if (io.ctl() && P.size === 1 && moved < 8) { held = true; navigator.vibrate?.(12); io.held?.(true); } }, HOLD);
   };
   st.onpointermove = e => {
@@ -179,6 +204,7 @@ function gsTouch(st, cv, io) {
           if (!wy) { const a = at(e.clientX, e.clientY); if (a) io.send({ t: 'move', ...a }); }
           wy += dy * 3; const a = Math.trunc(wy); if (Math.abs(a) >= 30) { io.send({ t: 'scroll', d: a }); wy -= a; }
         } else if (Z > 1) zoom(Z, zx + dx, zy + dy);
+        else side = Math.abs(e.clientX - start[0]) > 60 && Math.abs(e.clientX - start[0]) > 2 * Math.abs(e.clientY - start[1]) ? Math.sign(start[0] - e.clientX) : 0;
       }
     }
     p[0] = e.clientX; p[1] = e.clientY;
@@ -187,6 +213,17 @@ function gsTouch(st, cv, io) {
     if (!P.delete(e.pointerId)) return;
     clearTimeout(timer); io.held?.(false);
     if (drag) { drop(e.clientX, e.clientY); return; }
+    if (!P.size && !many && !io.ctl() && e.type === 'pointerup') {
+      if (side && moved >= 8) { io.swipe?.(side); return; }
+      if (moved >= 8) return;
+      if (last && e.timeStamp - last[2] < 350 && Math.hypot(e.clientX - last[0], e.clientY - last[1]) < 40) {
+        last = null; const r = cv.getBoundingClientRect();
+        if (Z > 1) { zoom(1, 0, 0); return; }
+        const n = Math.min(6, Math.max(2, cv.width / (r.width * (devicePixelRatio || 1)))); // its real pixels
+        zoom(n, -(e.clientX - r.left) * (n - 1), -(e.clientY - r.top) * (n - 1));
+      } else last = [e.clientX, e.clientY, e.timeStamp];
+      return;
+    }
     if (P.size || many || !io.ctl() || e.type !== 'pointerup' || moved >= 8) return;
     let x = e.clientX, y = e.clientY;
     if (!held && last && e.timeStamp - last[2] < 450 && Math.hypot(x - last[0], y - last[1]) < 32) { x = last[0]; y = last[1]; } // second tap lands on the first: a double click
@@ -280,7 +317,7 @@ function renderPcs(pcs){
 }
 
 /* ---------- WebRTC viewer ---------- */
-function enter(c){MON=1;$("mons").replaceChildren();full(false);hint("");$("cv").style.display="none";TARGET=c.id;TNAME=c.name;$("nm").textContent=c.name;CTL=false;paintT();$("view").classList.add("on");connect();}
+function enter(c){MON=1;$("mons").replaceChildren();$("fmons").replaceChildren();full(false);hint("");$("cv").style.display="none";TARGET=c.id;TNAME=c.name;$("nm").textContent=c.name;CTL=false;paintT();$("view").classList.add("on");connect();}
 function leave(){stop();$("view").classList.remove("on");$("kb").blur();$("keys").classList.add("hidden");}
 function stop(){alive=false;clearTimeout(late);clearTimeout(reconnTimer);if(dc){try{dc.close()}catch{}}if(pc){try{pc.close()}catch{}}dc=null;pc=null;}
 
@@ -343,16 +380,18 @@ function retry(text){
 }
 
 /* ---------- the screen ---------- */
-let MON=1;
+let MON=1,NMON=1;
+const PICK=n=>{TOUCH.reset();raw({t:"view",m:n});};
+const nextMon=d=>{if(NMON>1)PICK(MON<1?1:(MON-1+d+NMON)%NMON+1);};
 const raw=o=>{if(dc&&dc.readyState==="open"){try{dc.send(JSON.stringify(o))}catch{}}};
 const send=o=>{if(CTL)raw("x" in o?{...o,m:MON}:o);};
 const sendKey=n=>send({t:"key",k:n});
 const SCR=gsScreen($("cv"),{
   ack:()=>raw({t:"ok"}),
   first:()=>{clearTimeout(late);hint("");$("cv").style.display="block";},
-  mons:m=>{MON=m.cur;gsMonitors($("mons"),m,n=>{TOUCH.reset();raw({t:"view",m:n});});},
+  mons:m=>{MON=m.cur;NMON=m.mons.length;gsMonitors($("mons"),m,PICK);gsMonitors($("fmons"),m,PICK);},
 });
-const TOUCH=gsTouch($("stage"),$("cv"),{ctl:()=>CTL,send});
+const TOUCH=gsTouch($("stage"),$("cv"),{ctl:()=>CTL,send,swipe:nextMon});
 function full(on){$("view").classList.toggle("full",on);TOUCH.reset();
   try{if(on)$("view").requestFullscreen?.()?.catch?.(()=>{});else if(document.fullscreenElement)document.exitFullscreen();}catch{}}
 $("full").onclick=()=>full(true);$("mini").onclick=()=>full(false);

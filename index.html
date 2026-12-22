@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="mn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>GhostShell — Алсын удирдлага</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#0b0c1a;color:#eef0ff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button{font:inherit;cursor:pointer}
+.wrap{max-width:460px;margin:0 auto;padding:22px 18px calc(22px + env(safe-area-inset-bottom))}
+h1{font-size:20px;margin:4px 0 2px;display:flex;align-items:center;gap:9px}
+.sub{color:#8a8fc0;font-size:13px;margin:0 0 18px}
+label{display:block;font-size:13px;color:#aab0e4;margin:14px 0 6px}
+input[type=text],input[type=password]{width:100%;padding:13px 14px;background:#161830;border:1.5px solid #2b2e55;border-radius:14px;color:#fff;font-size:15px}
+input:focus{outline:none;border-color:#ff5db1}
+.btn{display:block;width:100%;margin-top:18px;padding:14px;border:none;border-radius:16px;background:#ff5db1;color:#1a0a16;font-weight:700;font-size:16px;box-shadow:0 4px 0 #b23b7e}
+.btn:active{transform:translateY(3px);box-shadow:none}
+.btn.sec{background:#20233f;color:#cfd3ff;box-shadow:0 4px 0 #0c0e22}
+.msg{margin-top:14px;font-size:13px;min-height:18px;color:#ff9ad0}
+.hidden{display:none!important}
+.pc{display:flex;align-items:center;gap:12px;width:100%;margin-top:10px;padding:15px 16px;background:#161830;border:1.5px solid #2b2e55;border-radius:16px;color:#fff;text-align:left}
+.pc:active{background:#20233f}
+.pc .dot{width:9px;height:9px;border-radius:50%;background:#43d17a;flex:none;box-shadow:0 0 8px #43d17a}
+.pc b{font-size:15px}.pc small{display:block;color:#8a8fc0;font-size:12px;margin-top:2px}
+.pc .go{margin-left:auto;color:#8a8fc0}
+.row{display:flex;gap:10px}.row .btn{flex:1}
+/* viewer */
+#view{position:fixed;inset:0;background:#000;z-index:20;display:none;flex-direction:column}
+#view.on{display:flex}
+#bar{display:flex;align-items:center;gap:8px;padding:calc(8px + env(safe-area-inset-top)) 12px 8px;background:#0b0b14}
+#bar .nm{font-weight:600;font-size:14px;max-width:34vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#bar .sp{flex:1}
+.t{min-height:38px;padding:0 13px;background:#1a1d35;color:#cfd3ff;border:1.5px solid #2b2e55;border-radius:11px;font-size:13px;display:flex;align-items:center;gap:6px}
+.t.on{background:#ff5db1;color:#1a0a16;border-color:#ff5db1}
+.t svg{width:17px;height:17px}
+#stage{flex:1;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none;background:#000}
+#cv{max-width:100%;max-height:100%;display:none;transform-origin:0 0;image-rendering:auto}
+#hint{position:absolute;color:#6b6f9c;font-size:14px;text-align:center;padding:0 24px;line-height:1.5}
+#keys{display:flex;gap:6px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:#0b0b14;overflow:auto}
+#keys button{flex:1;min-width:52px;min-height:42px;padding:0 10px;background:#1a1d35;color:#dde;border:1.5px solid #2b2e55;border-radius:12px;font-size:13px;display:flex;align-items:center;justify-content:center}
+#keys button:active{background:#fff;color:#000}
+#keys svg{width:18px;height:18px}
+#kb{position:absolute;opacity:.01;height:1px;width:1px;padding:0;min-height:0;border:0;font-size:16px;bottom:0;left:0}
+</style>
+</head>
+<body>
+<div class="wrap" id="home">
+  <h1>👻 GhostShell</h1>
+  <p class="sub">Алсаас компьютероо хар, удирд — хаанаас ч, зөвхөн passcode-оор.</p>
+  <label for="db">Firebase URL</label>
+  <input id="db" type="text" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="https://…firebaseio.com">
+  <label for="pass">Passcode</label>
+  <input id="pass" type="password" inputmode="numeric" autocomplete="off" placeholder="248653719">
+  <button class="btn" id="go">Компьютеруудыг харах</button>
+  <div class="msg" id="msg"></div>
+</div>
+
+<div class="wrap hidden" id="list">
+  <h1>Компьютерууд</h1>
+  <p class="sub" id="listsub">Холбогдох компьютероо сонго.</p>
+  <div id="pcs"></div>
+  <div class="row" style="margin-top:18px">
+    <button class="btn sec" id="refresh">Шинэчлэх</button>
+    <button class="btn sec" id="back">Буцах</button>
+  </div>
+  <div class="msg" id="msg2"></div>
+</div>
+
+<div id="view">
+  <div id="bar">
+    <span class="nm" id="nm"></span><span class="sp"></span>
+    <button class="t" id="ctl">Удирдах</button>
+    <button class="t" id="kbBtn" aria-label="Гар"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h0M10 10h0M14 10h0M18 10h0M8 14h8"/></svg></button>
+    <button class="t" id="x" aria-label="Хаах"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div id="stage"><canvas id="cv"></canvas><div id="hint"></div></div>
+  <div id="keys" class="hidden">
+    <button data-k="ESC">Esc</button><button data-k="TAB">Tab</button>
+    <button data-k="HOME">Home</button><button data-k="END">End</button>
+    <button data-k="LEFT" aria-label="Зүүн"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M15 18l-6-6 6-6"/></svg></button>
+    <button data-k="DOWN" aria-label="Доош"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 9l6 6 6-6"/></svg></button>
+    <button data-k="UP" aria-label="Дээш"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 15l6-6 6 6"/></svg></button>
+    <button data-k="RIGHT" aria-label="Баруун"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M9 6l6 6-6 6"/></svg></button>
+  </div>
+  <input id="kb" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Бичих">
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const DEF_DB="https://ghostshell-c94f6-default-rtdb.firebaseio.com";
+const ICE={iceServers:[{urls:["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302"]}]};
+
+let DB="",ROOM="",PASS="",TARGET=null,TNAME="";
+let pc=null,dc=null,CTL=false,reconnTimer=0,alive=false;
+
+/* ---------- Firebase RTDB REST (matches the Go agent's signaling) ---------- */
+async function roomOf(pass){
+  const d=new TextEncoder().encode("ghostshell-room/v1/"+pass);
+  const h=await crypto.subtle.digest("SHA-256",d);
+  return [...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,"0")).join("").slice(0,20);
+}
+const rnd=()=>{const a=new Uint8Array(16);crypto.getRandomValues(a);return [...a].map(b=>b.toString(16).padStart(2,"0")).join("");};
+async function fget(path){
+  const r=await fetch(`${DB}/gs/${ROOM}/${path}.json`,{cache:"no-store"});
+  if(!r.ok)throw new Error("fget "+r.status);
+  const t=await r.text();
+  return (t&&t!=="null")?JSON.parse(t):null;
+}
+async function fput(path,val){
+  // string body -> Content-Type text/plain; RTDB still stores the JSON value
+  const r=await fetch(`${DB}/gs/${ROOM}/${path}.json`,{method:"PUT",body:JSON.stringify(val)});
+  if(!r.ok)throw new Error("fput "+r.status);
+}
+
+/* ---------- config ---------- */
+const store={get(k){try{return localStorage.getItem(k)||""}catch{return ""}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
+function loadCfg(){
+  const h=new URLSearchParams(location.hash.slice(1));
+  $("db").value=(h.get("db")||store.get("gsDb")||DEF_DB);
+  $("pass").value=(h.get("pass")||store.get("gsPass")||"");
+  if(h.get("db")||h.get("pass")){ // a full link was shared: go straight in
+    if($("db").value&&$("pass").value) setTimeout(()=>$("go").click(),80);
+  }
+}
+
+/* ---------- computer list ---------- */
+async function openList(){
+  DB=$("db").value.trim().replace(/\/+$/,"");
+  PASS=$("pass").value.trim();
+  if(!DB||!PASS){msg("URL болон passcode-оо бичнэ үү.");return;}
+  msg("Холбогдож байна…");
+  try{
+    ROOM=await roomOf(PASS);
+    store.set("gsDb",DB);store.set("gsPass",PASS);
+    const pcs=await listPcs();
+    show("list");
+    renderPcs(pcs);
+  }catch(e){msg("Холбогдож чадсангүй. URL зөв эсэхийг шалгана уу.");}
+}
+async function listPcs(){
+  const m=await fget("pcs")||{};
+  const now=Date.now()/1000;const out=[];
+  for(const id in m){const p=m[id]||{};if(now-(p.t||0)<=90)out.push({id,name:p.n||id});}
+  out.sort((a,b)=>a.name.localeCompare(b.name));
+  return out;
+}
+function renderPcs(pcs){
+  const box=$("pcs");box.innerHTML="";
+  if(!pcs.length){$("listsub").textContent="Одоогоор асаалттай компьютер алга. Компьютер дээрээ GhostShell/GoShell (3.6.9) ажиллаж, ижил Firebase URL + passcode-той байх ёстой.";return;}
+  $("listsub").textContent="Холбогдох компьютероо сонго.";
+  for(const c of pcs){
+    const b=document.createElement("button");b.className="pc";
+    b.innerHTML=`<span class="dot"></span><span><b></b><small>net · WebRTC</small></span><span class="go">›</span>`;
+    b.querySelector("b").textContent=c.name;
+    b.onclick=()=>enter(c);
+    box.appendChild(b);
+  }
+}
+
+/* ---------- WebRTC viewer ---------- */
+function enter(c){TARGET=c.id;TNAME=c.name;$("nm").textContent=c.name;CTL=false;paintT();$("view").classList.add("on");connect();}
+function leave(){stop();$("view").classList.remove("on");$("kb").blur();$("keys").classList.add("hidden");}
+function stop(){alive=false;clearTimeout(reconnTimer);if(dc){try{dc.close()}catch{}}if(pc){try{pc.close()}catch{}}dc=null;pc=null;}
+
+function iceDone(p){return new Promise(res=>{
+  if(p.iceGatheringState==="complete")return res();
+  const chk=()=>{if(p.iceGatheringState==="complete"){p.removeEventListener("icegatheringstatechange",chk);res();}};
+  p.addEventListener("icegatheringstatechange",chk);
+  setTimeout(res,3500); // don't wait forever for STUN
+});}
+
+async function connect(){
+  stop();alive=true;
+  hint("Холбогдож байна…");
+  const myPc=new RTCPeerConnection(ICE);pc=myPc;
+  const d=myPc.createDataChannel("gs");dc=d;d.binaryType="arraybuffer";
+  d.onopen=()=>{ if(pc!==myPc)return; try{d.send(JSON.stringify({pass:PASS}))}catch{} hint(""); };
+  d.onmessage=ev=>{ if(pc===myPc && typeof ev.data!=="string") drawFrame(ev.data); };
+  myPc.onconnectionstatechange=()=>{
+    if(pc!==myPc)return;
+    const s=myPc.connectionState;
+    if(s==="failed"||s==="disconnected"||s==="closed") retry("Салсан. Дахин холбож байна…");
+  };
+  try{
+    const offer=await myPc.createOffer();
+    await myPc.setLocalDescription(offer);
+    await iceDone(myPc);
+    if(pc!==myPc)return;
+    const session=rnd();
+    await fput(`sig/${TARGET}/${session}`,{o:myPc.localDescription.sdp,t:Math.floor(Date.now()/1000)});
+    const ans=await pollAnswer(TARGET,session,myPc);
+    if(pc!==myPc)return;
+    if(!ans){retry("Компьютер хариулсангүй. Дахин оролдож байна…");return;}
+    await myPc.setRemoteDescription({type:"answer",sdp:ans});
+  }catch(e){ if(pc===myPc) retry("Алдаа гарлаа. Дахин оролдож байна…"); }
+}
+async function pollAnswer(target,session,myPc){
+  for(let i=0;i<30 && alive && pc===myPc;i++){
+    try{const a=await fget(`sig/${target}/${session}/a`);if(a)return a;}catch{}
+    await new Promise(r=>setTimeout(r,800));
+  }
+  return null;
+}
+function retry(text){
+  if(!alive)return;
+  hint(text);
+  clearTimeout(reconnTimer);
+  reconnTimer=setTimeout(()=>{if(alive)connect();},1800);
+}
+
+/* ---------- frame rendering ---------- */
+let busy=false,nextBuf=null;
+function drawFrame(buf){
+  if(busy){nextBuf=buf;return;}          // only ever keep the newest frame
+  busy=true;
+  const u=URL.createObjectURL(new Blob([buf],{type:"image/jpeg"})),im=new Image();
+  const done=()=>{URL.revokeObjectURL(u);busy=false;if(nextBuf){const n=nextBuf;nextBuf=null;drawFrame(n);}};
+  im.onload=()=>{
+    const CV=$("cv");
+    if(CV.width!==im.width||CV.height!==im.height){CV.width=im.width;CV.height=im.height;}
+    CV.getContext("2d").drawImage(im,0,0);
+    if(CV.style.display!=="block"){CV.style.display="block";hint("");}
+    done();
+  };
+  im.onerror=done;
+  im.src=u;
+}
+
+/* ---------- input (same protocol as the LAN phone) ---------- */
+const send=o=>{if(CTL&&dc&&dc.readyState==="open"){try{dc.send(JSON.stringify(o))}catch{}}};
+const sendKey=n=>send({t:"key",k:n});
+const CV=$("cv"),ST=$("stage");
+function at(e){const r=CV.getBoundingClientRect();if(!r.width||!r.height)return null;const x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;return (x<0||y<0||x>1||y>1)?null:{x,y};}
+const click=(p,b)=>{if(p){send({t:"down",x:p.x,y:p.y,b});send({t:"up",b});}};
+{
+  const P=new Map();let mv=0,t0=0,many=false,held=0,wy=0;
+  ST.onpointerdown=e=>{try{ST.setPointerCapture(e.pointerId)}catch{}P.set(e.pointerId,[e.clientX,e.clientY]);clearTimeout(held);
+    if(P.size===1){mv=0;many=false;wy=0;t0=e.timeStamp;const p=at(e);
+      held=setTimeout(()=>{if(CTL&&P.size===1&&mv<8){many=true;click(p,1);navigator.vibrate?.(10);}},550);
+    }else many=true;};
+  ST.onpointermove=e=>{const p=P.get(e.pointerId);if(!p)return;const dx=e.clientX-p[0],dy=e.clientY-p[1];
+    if(P.size===1&&!many){mv+=Math.abs(dx)+Math.abs(dy);
+      if(mv>=8&&CTL){if(!wy)send({t:"move",...(at(e)||{})});wy+=dy*3;const a=Math.trunc(wy);if(Math.abs(a)>=30){send({t:"scroll",d:a});wy-=a;}}
+    }
+    p[0]=e.clientX;p[1]=e.clientY;};
+  const up=e=>{if(!P.delete(e.pointerId))return;clearTimeout(held);
+    if(!P.size&&!many&&mv<8&&e.type==="pointerup"&&e.timeStamp-t0<550&&CTL)click(at(e),0);};
+  ST.onpointerup=up;ST.onpointercancel=up;
+}
+
+/* ---------- keyboard ---------- */
+function ctlOn(){if(!CTL){CTL=true;paintT();}}
+$("kbBtn").onclick=()=>{ctlOn();const e=$("kb");document.activeElement===e?e.blur():e.focus();};
+document.querySelectorAll("#keys button[data-k]").forEach(b=>b.onclick=()=>{ctlOn();sendKey(b.dataset.k);$("kb").focus();});
+{
+  const kb=$("kb"),Z="\u200b",rst=()=>kb.value=Z;
+  kb.onfocus=()=>{rst();$("keys").classList.remove("hidden");};
+  kb.onblur=()=>$("keys").classList.add("hidden");
+  let comp=false;
+  kb.addEventListener("compositionstart",()=>comp=true);
+  kb.addEventListener("compositionend",()=>{comp=false;took();});
+  const took=()=>{const v=kb.value;if(!v.length)sendKey("BACKSPACE");else{const s2=v.replaceAll(Z,"");if(s2)send({t:"type",k:s2});}rst();};
+  kb.oninput=()=>{if(!comp)took();};
+  kb.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();sendKey("ENTER");}};
+}
+
+/* ---------- ui plumbing ---------- */
+function paintT(){$("ctl").classList.toggle("on",CTL);}
+$("ctl").onclick=()=>{CTL=!CTL;paintT();if(!CTL){$("kb").blur();}};
+$("x").onclick=leave;
+function hint(t){const h=$("hint");h.textContent=t;h.style.display=t?"block":"none";if(t)$("cv").style.display="none";}
+function msg(t){$("msg").textContent=t||"";}
+function show(which){for(const id of ["home","list"])$(id).classList.toggle("hidden",id!==which);}
+$("go").onclick=openList;
+$("back").onclick=()=>{show("home");};
+$("refresh").onclick=async()=>{try{renderPcs(await listPcs());}catch{$("msg2").textContent="Шинэчилж чадсангүй.";}};
+document.addEventListener("visibilitychange",()=>{if(document.hidden)stop();else if($("view").classList.contains("on")&&TARGET)connect();});
+loadCfg();
+</script>
+</body>
+</html>

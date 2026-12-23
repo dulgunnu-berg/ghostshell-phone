@@ -28,6 +28,16 @@ input:focus{outline:none;border-color:#ff5db1}
 .pc:active{background:#20233f}
 .pc .dot{width:9px;height:9px;border-radius:50%;background:#43d17a;flex:none;box-shadow:0 0 8px #43d17a}
 .pc b{font-size:15px}.pc small{display:block;color:#8a8fc0;font-size:12px;margin-top:2px}
+.pc .pcmid{min-width:0;flex:1}.pc small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pc small.act{color:#5ec6a0;font-size:11px;margin-top:1px}
+.pc .edit{flex:none;color:#6a6fa0;font-size:16px;padding:6px 8px;border-radius:9px}
+.pc .edit:active{background:#2b2e55;color:#fff}
+.pc .wake{flex:none;color:#7fd1a8;font-size:17px;padding:6px 9px;border-radius:9px;border:1px solid #2e5a46}
+.pc .wake:active{background:#1f3d30}
+#pwrmenu{position:absolute;top:54px;right:10px;z-index:30;background:#161830;border:1.5px solid #2b2e55;border-radius:14px;padding:6px;display:flex;flex-direction:column;gap:2px;box-shadow:0 10px 34px #000b}
+#pwrmenu.hidden{display:none}
+#pwrmenu button{background:none;border:0;color:#fff;text-align:left;padding:11px 16px;border-radius:10px;font:inherit;font-size:14px;white-space:nowrap}
+#pwrmenu button:active{background:#2b2e55}
 .pc .go{margin-left:auto;color:#8a8fc0}
 .row{display:flex;gap:10px}.row .btn{flex:1}
 /* viewer */
@@ -85,8 +95,15 @@ input:focus{outline:none;border-color:#ff5db1}
     <span class="nm" id="nm"></span><span class="sp"></span><span id="mons"></span>
     <button class="t" id="ctl">Удирдах</button>
     <button class="t" id="kbBtn" aria-label="Гар"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h0M10 10h0M14 10h0M18 10h0M8 14h8"/></svg></button>
+    <button class="t" id="pwrBtn" aria-label="Power"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v9M18.4 6.6a9 9 0 1 1-12.8 0"/></svg></button>
     <button class="t" id="full" aria-label="Бүтэн дэлгэц"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>
     <button class="t" id="x" aria-label="Хаах"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div id="pwrmenu" class="hidden">
+    <button data-op="lock">🔒 Түгжих</button>
+    <button data-op="sleep">🌙 Нойрсуулах</button>
+    <button data-op="restart">↻ Дахин асаах</button>
+    <button data-op="shutdown">⏻ Унтраах</button>
   </div>
   <div id="stage"><canvas id="cv"></canvas><div id="hint"></div></div>
   <div id="fmons"></div>
@@ -294,12 +311,28 @@ async function openList(){
     renderPcs(pcs);
   }catch(e){msg("Холбогдож чадсангүй. URL зөв эсэхийг шалгана уу.");}
 }
+const LAST={}; // a computer whose clock is slow looks switched off, but its stamp keeps moving
 async function listPcs(){
   const m=await fget("pcs")||{};
+  const names=await fget("names")||{};
   const now=Date.now()/1000;const out=[];
-  for(const id in m){const p=m[id]||{};const age=now-(p.t||0);if(age<=7*86400)out.push({id,name:p.n||id,t:p.t,on:age<=90});}
+  for(const id in m){const p=m[id]||{};const age=now-(p.t||0);
+    const l=LAST[id]||(LAST[id]={t:p.t,at:0});if(l.t!==p.t){l.t=p.t;l.at=now;}
+    if(age<=7*86400||now-l.at<=90)out.push({id,name:names[id]||p.n||id,t:p.t,on:age<=90||now-l.at<=90,app:p.app,up:p.up,h:p.h||{},sk:p.sk||0,ver:p.ver,mac:p.mac});}
   out.sort((a,b)=>b.on-a.on||a.name.localeCompare(b.name));
   return out;
+}
+function upLabel(min){const h=Math.floor(min/60),m=min%60;return h?`${h}ц ${m}м асаалттай`:`${m}м асаалттай`;}
+async function renameP(c){
+  const nm=prompt("Компьютерын нэр:",c.name);
+  if(nm==null)return;
+  try{await fput("names/"+c.id,nm.trim());renderPcs(await listPcs());}catch(e){alert("Нэр хадгалж чадсангүй.");}
+}
+async function wakeP(c,btn){
+  try{
+    await fput("wake",{id:c.id,mac:c.mac,t:Math.floor(Date.now()/1000),nonce:Math.random().toString(16).slice(2,10)});
+    if(btn){btn.textContent="✓";setTimeout(()=>btn.textContent="⏻",2500);}
+  }catch(e){alert("Асаах хүсэлт илгээж чадсангүй.");}
 }
 function renderPcs(pcs){
   const box=$("pcs");box.innerHTML="";
@@ -307,11 +340,24 @@ function renderPcs(pcs){
   $("listsub").textContent="Холбогдох компьютероо сонго.";
   for(const c of pcs){
     const b=document.createElement("button");b.className="pc";
-    b.innerHTML=`<span class="dot"></span><span><b></b><small>net · WebRTC</small></span><span class="go">›</span>`;
+    b.innerHTML=`<span class="dot"></span><span class="pcmid"><b></b><small></small><small class="act"></small></span><span class="wake" title="Асаах" hidden>⏻</span><span class="edit" title="Нэр өөрчлөх">✎</span><span class="go">›</span>`;
     b.querySelector("b").textContent=c.name;
-    if(c.on)b.onclick=()=>enter(c);
-    else{b.disabled=true;b.style.opacity=.5;b.querySelector(".dot").style.cssText="background:#666;box-shadow:none";
-      b.querySelector("small").textContent="Унтарсан эсвэл унтсан · "+new Date(c.t*1000).toLocaleString("mn-MN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});}
+    b.onclick=()=>enter(c);
+    b.querySelector(".edit").onclick=e=>{e.stopPropagation();renameP(c);};
+    b.querySelector(".wake").onclick=e=>{e.stopPropagation();wakeP(c,e.target);};
+    if(c.on){
+      const h=c.h||{},parts=[];
+      if(h.render)parts.push("● Рендер хийж байна");
+      if(c.app)parts.push(c.app);
+      if(c.up)parts.push(upLabel(c.up));
+      b.querySelector("small").textContent=parts.join(" · ")||"net · WebRTC";
+      const hp=[];if(h.disk)hp.push("Диск "+h.disk+"%");if(h.cpu)hp.push("CPU "+h.cpu+"%");if(h.ram)hp.push("RAM "+h.ram+"%");
+      b.querySelector(".act").textContent=hp.join(" · ");
+      const warn=(h.disk>=92)||(h.freeGB!=null&&h.freeGB<10&&h.freeGB>0)||Math.abs(c.sk||0)>120;
+      if(warn)b.querySelector(".dot").style.cssText="background:#e5484d;box-shadow:none";
+    }else{b.style.opacity=.55;b.querySelector(".dot").style.cssText="background:#666;box-shadow:none";
+      b.querySelector("small").textContent="Унтарсан эсвэл унтсан · "+new Date(c.t*1000).toLocaleString("mn-MN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
+      if(c.mac){const wk=b.querySelector(".wake");wk.hidden=false;}}
     box.appendChild(b);
   }
 }
@@ -358,12 +404,18 @@ async function connect(){
     await iceDone(myPc);
     if(pc!==myPc)return;
     const session=rnd();
-    await fput(`sig/${TARGET}/${session}`,{o:myPc.localDescription.sdp,t:Math.floor(Date.now()/1000)});
+    await fput(`sig/${TARGET}/${session}`,{o:myPc.localDescription.sdp,t:await stamp()});
     const ans=await pollAnswer(TARGET,session,myPc);
     if(pc!==myPc)return;
     if(!ans){retry("Компьютер хариулсангүй. Дахин оролдож байна…");return;}
     await myPc.setRemoteDescription({type:"answer",sdp:ans});
   }catch(e){ if(pc===myPc) retry("Алдаа гарлаа. Дахин оролдож байна…"); }
+}
+// A computer forgets calls that look old by its own clock, which may be fast:
+// the call is stamped with the later of our time and the time it last wrote.
+async function stamp(){
+  const now=Math.floor(Date.now()/1000);
+  try{return Math.max(now,(await fget(`pcs/${TARGET}/t`)||0)+30);}catch{return now;}
 }
 async function pollAnswer(target,session,myPc){
   for(let i=0;i<30 && alive && pc===myPc;i++){
@@ -416,6 +468,13 @@ document.querySelectorAll("#keys button[data-k]").forEach(b=>b.onclick=()=>{ctlO
 /* ---------- ui plumbing ---------- */
 function paintT(){$("ctl").classList.toggle("on",CTL);}
 $("ctl").onclick=()=>{CTL=!CTL;paintT();if(!CTL){$("kb").blur();}};
+$("pwrBtn").onclick=()=>$("pwrmenu").classList.toggle("hidden");
+document.querySelectorAll("#pwrmenu button").forEach(b=>b.onclick=()=>{
+  const op=b.dataset.op;$("pwrmenu").classList.add("hidden");
+  const nm={restart:"дахин асаах",shutdown:"унтраах"}[op];
+  if(nm&&!confirm(TNAME+"-г "+nm+" уу?"))return;
+  raw({t:"power",k:op});
+});
 $("x").onclick=leave;
 function hint(t){const h=$("hint");h.textContent=t;h.style.display=t?"block":"none";if(t)$("cv").style.display="none";}
 function msg(t){$("msg").textContent=t||"";}
@@ -424,6 +483,7 @@ $("go").onclick=openList;
 $("back").onclick=()=>{show("home");};
 $("refresh").onclick=async()=>{try{renderPcs(await listPcs());}catch{$("msg2").textContent="Шинэчилж чадсангүй.";}};
 document.addEventListener("visibilitychange",()=>{if(document.hidden)stop();else if($("view").classList.contains("on")&&TARGET)connect();});
+setInterval(async()=>{if(document.hidden||$("list").classList.contains("hidden")||$("view").classList.contains("on"))return;try{renderPcs(await listPcs());}catch{}},12000);
 loadCfg();
 </script>
 </body>

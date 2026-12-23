@@ -75,6 +75,8 @@ input:focus{outline:none;border-color:#ff5db1}
   <input id="db" type="text" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="https://…firebaseio.com">
   <label for="pass">Утасны код</label>
   <input id="pass" type="password" autocomplete="off" placeholder="Өөрийн код">
+  <label for="mk">Хүчтэй хамгаалалтын сэргээх код <small style="color:#8a8fb5">(заавал биш)</small></label>
+  <input id="mk" type="password" autocomplete="off" spellcheck="false" placeholder="Хэрэв GhostShell дээр хүчтэй хамгаалалт асаасан бол">
   <button class="btn" id="go">Компьютеруудыг харах</button>
   <div class="msg" id="msg"></div>
 </div>
@@ -260,11 +262,23 @@ function gsMonitors(box, m, pick) {
   })));
 }
 /*end screen.js*/
+/* ---------- vault: the phone's half of the end-to-end encryption.
+   Must match vault.go byte for byte (HKDF-SHA256, AES-256-GCM, base32). ---------- */
+const V32="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+function b32enc(bytes){let bits=0,val=0,out="";for(const b of bytes){val=(val<<8)|b;bits+=8;while(bits>=5){out+=V32[(val>>>(bits-5))&31];bits-=5;}}if(bits>0)out+=V32[(val<<(5-bits))&31];return out;}
+function b32dec(str){str=String(str).toUpperCase();let bits=0,val=0;const out=[];for(const c of str){const i=V32.indexOf(c);if(i<0)continue;val=(val<<5)|i;bits+=5;if(bits>=8){out.push((val>>>(bits-8))&255);bits-=8;}}return new Uint8Array(out);}
+const _TE=new TextEncoder(),_TD=new TextDecoder();
+async function vSubBits(master,purpose){const base=await crypto.subtle.importKey("raw",master,"HKDF",false,["deriveBits"]);return new Uint8Array(await crypto.subtle.deriveBits({name:"HKDF",hash:"SHA-256",salt:new Uint8Array(0),info:_TE.encode("ghostshell/v2/"+purpose)},base,256));}
+async function vKeyC(master,purpose){const raw=await vSubBits(master,purpose);return crypto.subtle.importKey("raw",raw,{name:"AES-GCM"},false,["encrypt","decrypt"]);}
+async function vRoom(master){const raw=await vSubBits(master,"room");let hex="";for(const b of raw)hex+=b.toString(16).padStart(2,"0");return hex.slice(0,24);}
+async function vSeal(master,purpose,plainStr){const key=await vKeyC(master,purpose);const nonce=crypto.getRandomValues(new Uint8Array(12));const ct=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv:nonce,additionalData:_TE.encode(purpose)},key,_TE.encode(plainStr)));const all=new Uint8Array(nonce.length+ct.length);all.set(nonce);all.set(ct,nonce.length);return b32enc(all);}
+async function vOpen(master,purpose,enc){const key=await vKeyC(master,purpose);const raw=b32dec(enc);const nonce=raw.slice(0,12),ct=raw.slice(12);const pt=await crypto.subtle.decrypt({name:"AES-GCM",iv:nonce,additionalData:_TE.encode(purpose)},key,ct);return _TD.decode(pt);}
+function vParseCode(code){const raw=b32dec(code);if(raw.length!==32)throw new Error("Сэргээх кодын урт буруу байна.");return raw;}
 const $=id=>document.getElementById(id);
 const DEF_DB="https://ghostshell-c94f6-default-rtdb.firebaseio.com";
 const ICE={iceServers:[{urls:["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302"]}]};
 
-let DB="",ROOM="",PASS="",TARGET=null,TNAME="";
+let DB="",ROOM="",PASS="",TARGET=null,TNAME="",MK=null;
 let pc=null,dc=null,CTL=false,reconnTimer=0,alive=false;
 
 /* ---------- Firebase RTDB REST (matches the Go agent's signaling) ---------- */
@@ -292,7 +306,8 @@ function loadCfg(){
   const h=new URLSearchParams(location.hash.slice(1));
   $("db").value=(h.get("db")||store.get("gsDb")||DEF_DB);
   $("pass").value=(h.get("pass")||store.get("gsPass")||"");
-  if(h.get("db")||h.get("pass")){ // a full link was shared: go straight in
+  $("mk").value=(h.get("mk")||store.get("gsMk")||"");
+  if(h.get("db")||h.get("pass")||h.get("mk")){ // a full link was shared: go straight in
     if($("db").value&&$("pass").value) setTimeout(()=>$("go").click(),80);
   }
 }
@@ -301,11 +316,14 @@ function loadCfg(){
 async function openList(){
   DB=$("db").value.trim().replace(/\/+$/,"");
   PASS=$("pass").value.trim();
+  const mkStr=$("mk").value.trim();
   if(!DB||!PASS){msg("URL болон кодоо бичнэ үү.");return;}
   msg("Холбогдож байна…");
   try{
-    ROOM=await roomOf(PASS);
-    store.set("gsDb",DB);store.set("gsPass",PASS);
+    MK=null;
+    if(mkStr){ try{ MK=vParseCode(mkStr); }catch(e){ msg("Сэргээх код буруу байна."); return; } }
+    ROOM=MK?await vRoom(MK):await roomOf(PASS);
+    store.set("gsDb",DB);store.set("gsPass",PASS);store.set("gsMk",mkStr);
     const pcs=await listPcs();
     show("list");
     renderPcs(pcs);
@@ -314,9 +332,17 @@ async function openList(){
 const LAST={}; // a computer whose clock is slow looks switched off, but its stamp keeps moving
 async function listPcs(){
   const m=await fget("pcs")||{};
-  const names=await fget("names")||{};
+  const rawNames=await fget("names")||{};
+  const names={};
+  for(const id in rawNames){
+    if(MK){ try{ names[id]=await vOpen(MK,"names",rawNames[id]); }catch{} }
+    else names[id]=rawNames[id];
+  }
   const now=Date.now()/1000;const out=[];
-  for(const id in m){const p=m[id]||{};const age=now-(p.t||0);
+  for(const id in m){
+    let p=m[id]||{};
+    if(MK){ try{ p=JSON.parse(await vOpen(MK,"presence",m[id])); }catch{ continue; } }
+    const age=now-(p.t||0);
     const l=LAST[id]||(LAST[id]={t:p.t,at:0});if(l.t!==p.t){l.t=p.t;l.at=now;}
     if(age<=7*86400||now-l.at<=90)out.push({id,name:names[id]||p.n||id,t:p.t,on:age<=90||now-l.at<=90,app:p.app,up:p.up,h:p.h||{},sk:p.sk||0,ver:p.ver,mac:p.mac});}
   out.sort((a,b)=>b.on-a.on||a.name.localeCompare(b.name));
@@ -326,11 +352,15 @@ function upLabel(min){const h=Math.floor(min/60),m=min%60;return h?`${h}ц ${m}�
 async function renameP(c){
   const nm=prompt("Компьютерын нэр:",c.name);
   if(nm==null)return;
-  try{await fput("names/"+c.id,nm.trim());renderPcs(await listPcs());}catch(e){alert("Нэр хадгалж чадсангүй.");}
+  try{
+    const val=MK?await vSeal(MK,"names",nm.trim()):nm.trim();
+    await fput("names/"+c.id,val);renderPcs(await listPcs());
+  }catch(e){alert("Нэр хадгалж чадсангүй.");}
 }
 async function wakeP(c,btn){
   try{
-    await fput("wake",{id:c.id,mac:c.mac,t:Math.floor(Date.now()/1000),nonce:Math.random().toString(16).slice(2,10)});
+    {const w={id:c.id,mac:c.mac,t:Math.floor(Date.now()/1000),nonce:Math.random().toString(16).slice(2,10)};
+     await fput("wake",MK?await vSeal(MK,"wake",JSON.stringify(w)):w);}
     if(btn){btn.textContent="✓";setTimeout(()=>btn.textContent="⏻",2500);}
   }catch(e){alert("Асаах хүсэлт илгээж чадсангүй.");}
 }
@@ -404,7 +434,8 @@ async function connect(){
     await iceDone(myPc);
     if(pc!==myPc)return;
     const session=rnd();
-    await fput(`sig/${TARGET}/${session}`,{o:myPc.localDescription.sdp,t:await stamp()});
+    {const sdp=myPc.localDescription.sdp;
+     await fput(`sig/${TARGET}/${session}`,{o:MK?await vSeal(MK,"sig",sdp):sdp,t:await stamp()});}
     const ans=await pollAnswer(TARGET,session,myPc);
     if(pc!==myPc)return;
     if(!ans){retry("Компьютер хариулсангүй. Дахин оролдож байна…");return;}
@@ -415,11 +446,16 @@ async function connect(){
 // the call is stamped with the later of our time and the time it last wrote.
 async function stamp(){
   const now=Math.floor(Date.now()/1000);
-  try{return Math.max(now,(await fget(`pcs/${TARGET}/t`)||0)+30);}catch{return now;}
+  try{
+    let t=0;
+    if(MK){const raw=await fget(`pcs/${TARGET}`);if(raw){t=(JSON.parse(await vOpen(MK,"presence",raw)).t)||0;}}
+    else t=await fget(`pcs/${TARGET}/t`)||0;
+    return Math.max(now,t+30);
+  }catch{return now;}
 }
 async function pollAnswer(target,session,myPc){
   for(let i=0;i<30 && alive && pc===myPc;i++){
-    try{const a=await fget(`sig/${target}/${session}/a`);if(a)return a;}catch{}
+    try{const a=await fget(`sig/${target}/${session}/a`);if(a)return MK?await vOpen(MK,"sig",a):a;}catch{}
     await new Promise(r=>setTimeout(r,800));
   }
   return null;

@@ -110,7 +110,7 @@ input:focus{outline:none;border-color:#ff5db1}
     <button data-op="restart">↻ Дахин асаах</button>
     <button data-op="shutdown">⏻ Унтраах</button>
   </div>
-  <div id="stage"><canvas id="cv"></canvas><img id="cam" alt="" hidden><div id="hint"></div></div>
+  <div id="stage"><canvas id="cv"></canvas><img id="cam" alt="" hidden><audio id="camAudio" autoplay playsinline></audio><div id="hint"></div></div>
   <div id="fmons"></div>
   <button id="mini" aria-label="Цэс гаргах"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v3a2 2 0 0 1-2 2H3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M16 21v-3a2 2 0 0 1 2-2h3"/></svg></button>
   <div id="keys" class="hidden">
@@ -432,6 +432,8 @@ async function connect(){
   hint("Холбогдож байна…");
   const myPc=new RTCPeerConnection(ICE);pc=myPc;
   const d=myPc.createDataChannel("gs");dc=d;d.binaryType="arraybuffer";
+  try{myPc.addTransceiver("audio",{direction:"recvonly"});}catch{} // ask for the mic
+  myPc.ontrack=e=>{ if(pc!==myPc)return; if(e.track.kind==="audio"){ const a=$("camAudio"); a.srcObject=e.streams[0]||new MediaStream([e.track]); a.play&&a.play().catch(()=>{}); } };
   d.onopen=()=>{ if(pc!==myPc)return; try{d.send(JSON.stringify({pass:PASS,v:3}))}catch{} if(MON!==1)raw({t:"view",m:MON}); try{CAM=true;$("camBtn").classList.add("on");raw({t:"cam",k:"on"});}catch{} hint("Холбогдлоо. Зураг хүлээж байна…"); clearTimeout(late); late=setTimeout(()=>{if(pc===myPc)retry("Зураг ирсэнгүй. Дахин оролдож байна…");},15000); };
   d.onmessage=ev=>{ if(pc!==myPc||typeof ev.data==="string")return; const r=joinFrame(ev.data); if(!r)return; if(r.cam)showCam(r.f); else SCR.push(r.f); };
   myPc.onconnectionstatechange=()=>{

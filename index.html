@@ -65,6 +65,8 @@ input:focus{outline:none;border-color:#ff5db1}
 #view.full #bar{display:none}#view.full #mini{display:flex}
 #fmons{display:none;position:absolute;z-index:3;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));gap:4px;padding:4px;border-radius:22px;background:#000a;border:1px solid #ffffff30;opacity:.75}#fmons button{min-width:40px;height:34px;padding:0 12px;border:0;border-radius:17px;background:none;color:#fff;font-size:13px}#fmons button.on{background:#fff;color:#000}#view.full #fmons:not(:empty){display:flex}
 @media(orientation:landscape){#fmons{left:calc(8px + env(safe-area-inset-left));top:50%;bottom:auto;transform:translateY(-50%);flex-direction:column}}
+#cam{position:absolute;right:10px;bottom:10px;width:34%;max-width:320px;border:2px solid rgba(255,255,255,.85);border-radius:10px;box-shadow:0 4px 18px rgba(0,0,0,.55);z-index:6;background:#000;object-fit:contain}
+#camBtn.on{background:#ff3fb4;color:#fff}
 </style>
 </head>
 <body>
@@ -97,6 +99,7 @@ input:focus{outline:none;border-color:#ff5db1}
     <span class="nm" id="nm"></span><span class="sp"></span><span id="mons"></span>
     <button class="t" id="ctl">Удирдах</button>
     <button class="t" id="kbBtn" aria-label="Гар"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h0M10 10h0M14 10h0M18 10h0M8 14h8"/></svg></button>
+    <button class="t" id="camBtn" aria-label="Камер"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 7h3l2-2h6l2 2h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z"/><circle cx="11" cy="12" r="3.2"/></svg></button>
     <button class="t" id="pwrBtn" aria-label="Power"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v9M18.4 6.6a9 9 0 1 1-12.8 0"/></svg></button>
     <button class="t" id="full" aria-label="Бүтэн дэлгэц"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>
     <button class="t" id="x" aria-label="Хаах"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
@@ -107,7 +110,7 @@ input:focus{outline:none;border-color:#ff5db1}
     <button data-op="restart">↻ Дахин асаах</button>
     <button data-op="shutdown">⏻ Унтраах</button>
   </div>
-  <div id="stage"><canvas id="cv"></canvas><div id="hint"></div></div>
+  <div id="stage"><canvas id="cv"></canvas><img id="cam" alt="" hidden><div id="hint"></div></div>
   <div id="fmons"></div>
   <button id="mini" aria-label="Цэс гаргах"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v3a2 2 0 0 1-2 2H3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M16 21v-3a2 2 0 0 1 2-2h3"/></svg></button>
   <div id="keys" class="hidden">
@@ -394,7 +397,7 @@ function renderPcs(pcs){
 
 /* ---------- WebRTC viewer ---------- */
 function enter(c){MON=1;$("mons").replaceChildren();$("fmons").replaceChildren();full(false);hint("");$("cv").style.display="none";TARGET=c.id;TNAME=c.name;$("nm").textContent=c.name;CTL=false;paintT();$("view").classList.add("on");connect();}
-function leave(){stop();$("view").classList.remove("on");$("kb").blur();$("keys").classList.add("hidden");}
+function leave(){stop();camOff();$("view").classList.remove("on");$("kb").blur();$("keys").classList.add("hidden");}
 function stop(){alive=false;clearTimeout(late);clearTimeout(reconnTimer);if(dc){try{dc.close()}catch{}}if(pc){try{pc.close()}catch{}}dc=null;pc=null;}
 
 function iceDone(p){return new Promise(res=>{
@@ -405,24 +408,32 @@ function iceDone(p){return new Promise(res=>{
 });}
 
 // a frame comes in pieces: first byte 0 = more follows, 1 = last one
-let parts=[],late=0;
+let parts=[],partCam=false,late=0;
 function joinFrame(buf){
   const b=new Uint8Array(buf);
-  if(b[0]===0xff){parts=[];return b;}
+  if(b[0]===0xff){parts=[];return {cam:false,f:b};} // legacy whole JPEG = screen
+  const m=b[0];                       // 0/1 screen, 2/3 camera
+  if(parts.length===0)partCam=m>=2;
   parts.push(b.subarray(1));
-  if(b[0]!==1)return null;
-  const f=parts;parts=[];
-  if(f.length===1)return f[0];
-  const all=new Uint8Array(f.reduce((n,p)=>n+p.length,0));let o=0;for(const p of f){all.set(p,o);o+=p.length;}
-  return all;
+  if(m!==1&&m!==3)return null;         // not the last piece yet
+  const f=parts;parts=[];const cam=partCam;
+  let all=f[0];
+  if(f.length>1){all=new Uint8Array(f.reduce((n,p)=>n+p.length,0));let o=0;for(const p of f){all.set(p,o);o+=p.length;}}
+  return {cam,f:all};
+}
+let camURL=null;
+function showCam(bytes){
+  const url=URL.createObjectURL(new Blob([bytes],{type:"image/jpeg"}));
+  const img=$("cam");img.src=url;img.hidden=false;
+  if(camURL)URL.revokeObjectURL(camURL);camURL=url;
 }
 async function connect(){
   stop();alive=true;parts=[];SCR.reset();
   hint("Холбогдож байна…");
   const myPc=new RTCPeerConnection(ICE);pc=myPc;
   const d=myPc.createDataChannel("gs");dc=d;d.binaryType="arraybuffer";
-  d.onopen=()=>{ if(pc!==myPc)return; try{d.send(JSON.stringify({pass:PASS,v:3}))}catch{} if(MON!==1)raw({t:"view",m:MON}); hint("Холбогдлоо. Зураг хүлээж байна…"); clearTimeout(late); late=setTimeout(()=>{if(pc===myPc)retry("Зураг ирсэнгүй. Дахин оролдож байна…");},15000); };
-  d.onmessage=ev=>{ if(pc!==myPc||typeof ev.data==="string")return; const f=joinFrame(ev.data); if(f)SCR.push(f); };
+  d.onopen=()=>{ if(pc!==myPc)return; try{d.send(JSON.stringify({pass:PASS,v:3}))}catch{} if(MON!==1)raw({t:"view",m:MON}); try{CAM=true;$("camBtn").classList.add("on");raw({t:"cam",k:"on"});}catch{} hint("Холбогдлоо. Зураг хүлээж байна…"); clearTimeout(late); late=setTimeout(()=>{if(pc===myPc)retry("Зураг ирсэнгүй. Дахин оролдож байна…");},15000); };
+  d.onmessage=ev=>{ if(pc!==myPc||typeof ev.data==="string")return; const r=joinFrame(ev.data); if(!r)return; if(r.cam)showCam(r.f); else SCR.push(r.f); };
   myPc.onconnectionstatechange=()=>{
     if(pc!==myPc)return;
     const s=myPc.connectionState;
@@ -504,6 +515,9 @@ document.querySelectorAll("#keys button[data-k]").forEach(b=>b.onclick=()=>{ctlO
 /* ---------- ui plumbing ---------- */
 function paintT(){$("ctl").classList.toggle("on",CTL);}
 $("ctl").onclick=()=>{CTL=!CTL;paintT();if(!CTL){$("kb").blur();}};
+let CAM=false;
+function camOff(){CAM=false;$("camBtn").classList.remove("on");const i=$("cam");i.hidden=true;i.removeAttribute("src");if(camURL){URL.revokeObjectURL(camURL);camURL=null;}}
+$("camBtn").onclick=()=>{CAM=!CAM;$("camBtn").classList.toggle("on",CAM);if(CAM){raw({t:"cam",k:"on"});}else{raw({t:"cam",k:"off"});camOff();}};
 $("pwrBtn").onclick=()=>$("pwrmenu").classList.toggle("hidden");
 document.querySelectorAll("#pwrmenu button").forEach(b=>b.onclick=()=>{
   const op=b.dataset.op;$("pwrmenu").classList.add("hidden");

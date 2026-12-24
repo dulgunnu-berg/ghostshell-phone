@@ -66,6 +66,12 @@ input:focus{outline:none;border-color:#ff5db1}
 #fmons{display:none;position:absolute;z-index:3;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));gap:4px;padding:4px;border-radius:22px;background:#000a;border:1px solid #ffffff30;opacity:.75}#fmons button{min-width:40px;height:34px;padding:0 12px;border:0;border-radius:17px;background:none;color:#fff;font-size:13px}#fmons button.on{background:#fff;color:#000}#view.full #fmons:not(:empty){display:flex}
 @media(orientation:landscape){#fmons{left:calc(8px + env(safe-area-inset-left));top:50%;bottom:auto;transform:translateY(-50%);flex-direction:column}}
 #cam{position:absolute;right:10px;bottom:10px;width:34%;max-width:320px;border:2px solid rgba(255,255,255,.85);border-radius:10px;box-shadow:0 4px 18px rgba(0,0,0,.55);z-index:6;background:#000;object-fit:contain}
+#cam{cursor:zoom-in}
+#cam.big{position:fixed;left:50%;top:50%;right:auto;bottom:auto;transform:translate(-50%,-50%);width:92vw;max-width:1100px;height:auto;max-height:88vh;border-radius:12px;z-index:51;cursor:zoom-out}
+#camBack{position:fixed;inset:0;background:rgba(0,0,0,.78);z-index:50;display:none}
+#camBack.on{display:block}
+#camX{position:fixed;top:14px;right:16px;z-index:52;width:42px;height:42px;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.55);font-size:22px;line-height:40px;text-align:center;cursor:pointer;display:none;padding:0}
+#camX.on{display:block}
 #camBtn.on{background:#ff3fb4;color:#fff}
 </style>
 </head>
@@ -110,7 +116,7 @@ input:focus{outline:none;border-color:#ff5db1}
     <button data-op="restart">↻ Дахин асаах</button>
     <button data-op="shutdown">⏻ Унтраах</button>
   </div>
-  <div id="stage"><canvas id="cv"></canvas><img id="cam" alt="" hidden><audio id="camAudio" autoplay playsinline></audio><div id="hint"></div></div>
+  <div id="stage"><canvas id="cv"></canvas><div id="camBack"></div><img id="cam" alt="" hidden><button id="camX" aria-label="Хаах">✕</button><audio id="camAudio" autoplay playsinline></audio><div id="hint"></div></div>
   <div id="fmons"></div>
   <button id="mini" aria-label="Цэс гаргах"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v3a2 2 0 0 1-2 2H3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M16 21v-3a2 2 0 0 1 2-2h3"/></svg></button>
   <div id="keys" class="hidden">
@@ -521,7 +527,11 @@ document.querySelectorAll("#keys button[data-k]").forEach(b=>b.onclick=()=>{ctlO
 function paintT(){$("ctl").classList.toggle("on",CTL);}
 $("ctl").onclick=()=>{CTL=!CTL;paintT();if(!CTL){$("kb").blur();}};
 let CAM=false;
-function camOff(){CAM=false;$("camBtn").classList.remove("on");const i=$("cam");i.hidden=true;i.removeAttribute("src");if(camURL){URL.revokeObjectURL(camURL);camURL=null;}}
+function camOff(){CAM=false;$("camBtn").classList.remove("on");const i=$("cam");i.classList.remove("big");$("camBack").classList.remove("on");$("camX").classList.remove("on");i.hidden=true;i.removeAttribute("src");if(camURL){URL.revokeObjectURL(camURL);camURL=null;}}
+function camBig(on){const i=$("cam");if(i.hidden)on=false;i.classList.toggle("big",on);$("camBack").classList.toggle("on",on);$("camX").classList.toggle("on",on);}
+$("cam").addEventListener("click",e=>{e.stopPropagation();camBig(!$("cam").classList.contains("big"));});
+$("camBack").addEventListener("click",()=>camBig(false));
+$("camX").addEventListener("click",e=>{e.stopPropagation();camBig(false);});
 $("camBtn").onclick=()=>{CAM=!CAM;$("camBtn").classList.toggle("on",CAM);if(CAM){raw({t:"cam",k:"on"});}else{raw({t:"cam",k:"off"});camOff();}};
 $("pwrBtn").onclick=()=>$("pwrmenu").classList.toggle("hidden");
 document.querySelectorAll("#pwrmenu button").forEach(b=>b.onclick=()=>{

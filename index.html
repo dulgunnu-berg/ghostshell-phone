@@ -433,7 +433,7 @@ async function connect(){
   const myPc=new RTCPeerConnection(ICE);pc=myPc;
   const d=myPc.createDataChannel("gs");dc=d;d.binaryType="arraybuffer";
   try{myPc.addTransceiver("audio",{direction:"recvonly"});}catch{} // ask for the mic
-  myPc.ontrack=e=>{ if(pc!==myPc)return; if(e.track.kind==="audio"){ const a=$("camAudio"); a.srcObject=e.streams[0]||new MediaStream([e.track]); a.play&&a.play().catch(()=>{}); } };
+  myPc.ontrack=e=>{ if(pc!==myPc)return; if(e.track.kind==="audio"){ const a=$("camAudio"); a.srcObject=e.streams[0]||new MediaStream([e.track]); playAudio(); } };
   d.onopen=()=>{ if(pc!==myPc)return; try{d.send(JSON.stringify({pass:PASS,v:3}))}catch{} if(MON!==1)raw({t:"view",m:MON}); try{CAM=true;$("camBtn").classList.add("on");raw({t:"cam",k:"on"});}catch{} hint("Холбогдлоо. Зураг хүлээж байна…"); clearTimeout(late); late=setTimeout(()=>{if(pc===myPc)retry("Зураг ирсэнгүй. Дахин оролдож байна…");},15000); };
   d.onmessage=ev=>{ if(pc!==myPc||typeof ev.data==="string")return; const r=joinFrame(ev.data); if(!r)return; if(r.cam)showCam(r.f); else SCR.push(r.f); };
   myPc.onconnectionstatechange=()=>{
@@ -485,6 +485,9 @@ let MON=1,NMON=1;
 const PICK=n=>{TOUCH.reset();raw({t:"view",m:n});};
 const nextMon=d=>{if(NMON>1)PICK(MON<1?1:(MON-1+d+NMON)%NMON+1);};
 const raw=o=>{if(dc&&dc.readyState==="open"){try{dc.send(JSON.stringify(o))}catch{}}};
+function playAudio(){const a=$("camAudio");if(!a||!a.srcObject)return;a.muted=false;const p=a.play&&a.play();if(p&&p.catch)p.catch(()=>{});}
+// gesture unlock: phones block sound until the user touches the page
+["pointerdown","touchend","click"].forEach(ev=>addEventListener(ev,playAudio,{passive:true}));
 const send=o=>{if(CTL)raw("x" in o?{...o,m:MON}:o);};
 const sendKey=n=>send({t:"key",k:n});
 const SCR=gsScreen($("cv"),{
